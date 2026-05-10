@@ -1,0 +1,56 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Helper functions
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'junyekson@gmail.com'
+      );
+    }
+
+    function isValidProduct(data) {
+      return data.title is string && data.title.size() > 0 && data.title.size() <= 200 &&
+             data.description is string && data.description.size() <= 2000 &&
+             data.price is number && data.price >= 0 &&
+             data.image is string &&
+             data.type in ['digital', 'physical'] &&
+             data.category is string;
+    }
+
+    // Default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Admin collection - Only existing admins can read/write other admins
+    match /admins/{adminId} {
+      allow read: if isSignedIn();
+      allow write: if false; // Manual setup required for first admin
+    }
+
+    // Products collection
+    match /products/{productId} {
+      allow read: if true;
+      allow create: if isAdmin() && isValidProduct(request.resource.data);
+      allow update: if isAdmin() && isValidProduct(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // Stats
+    match /stats/visitors {
+      allow read: if true;
+      allow write: if true;
+    }
+
+    // Settings
+    match /settings/payment {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+  }
+}
